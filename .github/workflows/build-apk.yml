@@ -12,6 +12,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -49,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           ZIP="TV-Gesture-Remote-Watch8-V2-OneUpload.zip"
-          test -f "$ZIP" || { echo "::error::Upload $ZIP into the repository root"; exit 1; }
+          test -f "$ZIP"
           unzip -tq "$ZIP"
           mkdir -p "$RUNNER_TEMP/watch8"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/watch8"
@@ -77,8 +78,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle -p "$PROJECT_DIR" --no-daemon :app:assembleDebug --stacktrace
-          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" "$GITHUB_WORKSPACE/watch8-debug.apk"
+
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt of 3"
+
+            if gradle -p "$PROJECT_DIR" \
+              --no-daemon \
+              --refresh-dependencies \
+              --stacktrace \
+              -Dorg.gradle.internal.http.connectionTimeout=120000 \
+              -Dorg.gradle.internal.http.socketTimeout=120000 \
+              :app:assembleDebug; then
+
+              cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" \
+                "$GITHUB_WORKSPACE/watch8-debug.apk"
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              sleep 20
+            fi
+          done
+
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
